@@ -1,0 +1,1423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Urban Stress Index | Neural City</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'bg-base': '#f5f0e8',
+                        'bg-alt': '#ede8d8',
+                        'bg-hover': '#fef9e7',
+                        'text-primary': '#0a0a0a',
+                        'text-accent': '#c0392b',
+                        'text-header': '#1a1a2e',
+                        'border-thick': '#0a0a0a',
+                        'border-thin': 'rgba(10,10,10,0.3)',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Georgia', 'Times New Roman', 'serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #f5f0e8; color: #0a0a0a; font-family: 'Georgia', 'Times New Roman', serif; margin: 0; padding: 0; min-height: 100vh; overflow-y: scroll; }
+        * { border-radius: 0 !important; box-shadow: none !important; }
+        .hidden { display: none !important; }
+        
+        /* Ambient Animations */
+        @keyframes smogPulse { 0%, 100% { opacity: 0.05; background-color: rgba(50,50,50,0.5); } 50% { opacity: 0.2; background-color: rgba(50,50,50,0.8); } }
+        .anim-smog { position: relative; } .anim-smog::before { content: ''; position: absolute; inset: 0; pointer-events: none; animation: smogPulse 6s ease-in-out infinite; z-index: 0; }
+        @keyframes dustDrift { 0% { transform: translateY(0) translateX(0); opacity: 0; } 20% { opacity: 0.25; } 80% { opacity: 0.25; } 100% { transform: translateY(-30px) translateX(10px); opacity: 0; } }
+        .anim-dust { position: relative; overflow: hidden; } .anim-dust::before { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(circle, #a89f91 2px, transparent 2.5px); background-size: 60px 60px; background-position: 0 0, 30px 30px; animation: dustDrift 8s linear infinite; z-index: 0; }
+        @keyframes rainDrift { 0% { background-position: 0 0; } 100% { background-position: -100px 100px; } }
+        .anim-rain { position: relative; } .anim-rain::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(0,0,0,0.15) 10px, rgba(0,0,0,0.15) 11px); animation: rainDrift 10s linear infinite; z-index: 0; }
+        .anim-texture { position: relative; } .anim-texture::before { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(#000 1px, transparent 1px); background-size: 8px 8px; opacity: 0.12; z-index: 0; }
+        @keyframes greenShimmer { 0% { background-color: transparent; } 50% { background-color: rgba(34, 197, 94, 0.15); } 100% { background-color: transparent; } }
+        .anim-shimmer { animation: greenShimmer 2s ease-out forwards; }
+        
+        /* Synthesis Engine Animations */
+        @keyframes pulseBorder { 0% { border-color: #0a0a0a; } 50% { border-color: #c0392b; box-shadow: 0 0 15px rgba(192,57,43,0.5); } 100% { border-color: #0a0a0a; } }
+        .anim-processing { animation: pulseBorder 0.2s linear infinite; }
+        @keyframes dataFlow { 0% { transform: translateY(-20px); opacity: 0; } 50% { opacity: 1; } 100% { transform: translateY(100px); opacity: 0; } }
+        .data-packet { position: absolute; width: 4px; height: 15px; background: #c0392b; animation: dataFlow 1s linear infinite; }
+
+        td { position: relative; z-index: 10; }
+
+        /* Leaflet Tweaks */
+        .leaflet-container { background: #e0dcd3; font-family: 'Inter', sans-serif; }
+        .leaflet-control-zoom { border: 2px solid #0a0a0a !important; }
+        .leaflet-control-zoom a { color: #0a0a0a !important; background: #f5f0e8 !important; border-bottom: 1px solid #0a0a0a !important; }
+        .leaflet-popup-content-wrapper { border: 2px solid #0a0a0a; background: #f5f0e8; color: #0a0a0a; }
+        .leaflet-popup-tip { border-top: 2px solid #0a0a0a; border-left: 2px solid #0a0a0a; background: #f5f0e8; }
+    </style>
+</head>
+<body>
+    <!-- Floating Compare Button -->
+    <button onclick="toggleComparePane()" class="fixed top-1/2 right-0 transform -translate-y-1/2 bg-text-accent text-white font-sans font-black uppercase text-sm tracking-widest px-2 py-6 border-l-[4px] border-y-[4px] border-black shadow-[-4px_4px_0_0_#0a0a0a] z-[9999] hover:pr-4 transition-all cursor-pointer" style="writing-mode: vertical-rl; text-orientation: mixed;">
+        COMPARE
+    </button>
+
+    <!-- Compare Pane -->
+    <div id="comparePane" class="fixed top-0 right-0 h-full w-full md:w-[450px] bg-bg-base border-l-[4px] border-black shadow-[-10px_0_0_0_rgba(10,10,10,0.1)] z-[10000] transform translate-x-full transition-transform duration-300 overflow-y-auto">
+        <div class="p-6">
+            <div class="flex justify-between items-center border-b-[4px] border-black pb-4 mb-6">
+                <h2 class="font-serif font-black text-3xl uppercase tracking-tighter">City Auditor</h2>
+                <button onclick="toggleComparePane()" class="font-black text-2xl hover:text-text-accent">✕</button>
+            </div>
+            
+            <div class="bg-[#1a1a2e] text-[#f5f0e8] p-4 border-[3px] border-black mb-6">
+                <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-text-accent mb-2">Street Evidence Model (SEM)</div>
+                <p class="font-serif text-sm italic leading-relaxed">Designed for Municipal Planners to benchmark last-mile street conditions against ISO 37120 Indicators. Scoring heuristic derived from Neural City's Visual Rubric:<br><br><span class="text-red-400 font-bold">0-35 Poor</span> | <span class="text-orange-400 font-bold">36-65 Manageable</span> | <span class="text-green-400 font-bold">66-100 Good</span></p>
+            </div>
+
+            <div class="flex gap-4 mb-6">
+                <div class="w-1/2">
+                    <label class="block font-sans font-bold text-xs uppercase tracking-widest mb-1 text-black/60">City A</label>
+                    <select id="compCityA" onchange="renderComparison()" class="w-full border-2 border-black bg-white p-2 outline-none font-sans font-black uppercase"></select>
+                </div>
+                <div class="w-1/2">
+                    <label class="block font-sans font-bold text-xs uppercase tracking-widest mb-1 text-black/60">City B</label>
+                    <select id="compCityB" onchange="renderComparison()" class="w-full border-2 border-black bg-white p-2 outline-none font-sans font-black uppercase"></select>
+                </div>
+            </div>
+
+            <div class="h-[250px] border-[3px] border-black bg-white p-2 mb-6 shadow-[4px_4px_0_0_#0a0a0a]">
+                <canvas id="compareChart"></canvas>
+            </div>
+
+            <h3 class="font-sans font-black uppercase text-lg border-b-2 border-black pb-1 mb-4">Parameter Benchmarks</h3>
+            <div id="compTable" class="flex flex-col gap-2 font-mono text-sm"></div>
+        </div>
+    </div>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-8 border-x border-border-thin min-h-screen bg-bg-base flex flex-col">
+        
+        <!-- Masthead -->
+        <header class="pt-8 pb-4 text-center border-b-[4px] border-border-thick mb-8">
+            <div class="uppercase tracking-widest text-[0.65rem] font-sans font-bold mb-2">Vol. 1, No. 1 · June 2026</div>
+            <h1 class="text-5xl md:text-7xl font-serif font-black tracking-tight mb-2 text-text-header">THE URBAN STRESS INDEX</h1>
+            <div class="uppercase tracking-widest text-xs font-sans font-bold border-t border-b border-border-thin py-2 mb-4 mx-12">INDIA URBAN MONITOR · CPCB DATA 2024 · POWERED BY NEURAL CITY</div>
+            
+            <nav class="flex justify-center items-center gap-6 text-sm font-sans font-bold uppercase tracking-wide">
+                <a href="#dashboard" class="nav-btn hover:text-text-accent transition-colors underline-offset-4 decoration-2">Dashboard</a>
+                <a href="#mapview" class="nav-btn hover:text-text-accent transition-colors underline-offset-4 decoration-2">Map View</a>
+                <div class="relative group">
+                    <a href="#areawise" class="nav-btn cursor-pointer hover:text-text-accent transition-colors underline-offset-4 decoration-2">Data ▾</a>
+                    <div class="absolute left-0 top-full mt-2 hidden group-hover:block bg-bg-base border-2 border-border-thick w-48 z-50 text-left shadow-[4px_4px_0_0_#0a0a0a]">
+                        <a href="#areawise" class="block px-4 py-2 hover:bg-bg-alt border-b border-border-thin">Area Wise</a>
+                        <a href="#parameterwise" class="block px-4 py-2 hover:bg-bg-alt border-b border-border-thin">Parameter Wise</a>
+                        <a href="#reports" class="block px-4 py-2 hover:bg-bg-alt">Download Reports</a>
+                    </div>
+                </div>
+                
+                <div class="h-4 border-r border-border-thick mx-2"></div>
+                <div class="font-sans font-bold text-xs uppercase tracking-widest text-text-accent">Live Dashboard</div>
+            </nav>
+        </header>
+
+        <!-- ROUTER VIEWS -->
+
+        <!-- 1. DASHBOARD VIEW -->
+        <section id="view-dashboard" class="view-section flex-grow">
+            <!-- Hero Section -->
+            <div class="flex flex-col md:flex-row gap-8 items-start pt-2">
+                <div class="md:w-2/3 pr-0 md:pr-8 border-r-0 md:border-r border-border-thin">
+                    <div class="bg-text-accent text-white font-sans font-bold uppercase text-xs px-2 py-1 inline-block mb-4">Special Report</div>
+                    <h2 class="font-serif font-black text-4xl md:text-6xl leading-[1.05] tracking-tight mb-6">248 AQI: DELHI CHOKES AS STREETS STAY CLEAN</h2>
+                    <div class="font-serif text-lg leading-relaxed text-black/80">
+                        <p class="mb-4"><span class="font-bold text-black text-3xl float-left mr-2 mt-1">N</span>ew data synthesized with Neural City’s street-level model reveals a stark divergence between visual cleanliness and invisible health threats.</p>
+                    </div>
+                </div>
+                <div class="md:w-1/3 w-full flex flex-col gap-4">
+                    <h3 class="font-sans font-black uppercase text-sm border-b-2 border-border-thick pb-1 mb-2">By The Numbers</h3>
+                    <div class="border border-border-thick p-4 bg-bg-alt"><div class="font-sans font-black text-5xl mb-1">113</div><div class="font-sans font-bold text-xs uppercase tracking-wider text-black/70">Average AQI</div></div>
+                    <div class="border border-text-accent border-l-[8px] p-4 bg-bg-alt"><div class="font-sans font-black text-5xl text-text-accent mb-1">248</div><div class="font-sans font-bold text-xs uppercase tracking-wider text-text-accent">Most Polluted: Delhi</div></div>
+                </div>
+            </div>
+
+            <div class="my-12 border-t-[4px] border-border-thick"></div>
+
+            <!-- LIVE LOCATION PREDICTOR -->
+            <div class="mb-12 border-[3px] border-text-accent p-6 bg-[#fef9e7] shadow-[6px_6px_0_0_#c0392b] relative">
+                <div class="absolute -top-3 left-4 bg-text-accent text-white font-sans font-bold text-[0.6rem] uppercase tracking-widest px-2 py-0.5">EXPERIMENTAL SENSOR</div>
+                <div class="flex flex-col md:flex-row justify-between items-center gap-6">
+                    <div class="w-full md:w-1/2">
+                        <h2 class="font-sans font-black text-2xl uppercase tracking-tighter mb-2 text-text-accent">Live GPS Stress Predictor</h2>
+                        <p class="font-serif text-sm italic text-black/80 mb-4">Allow browser location access to scan your current coordinates. Our engine will mathematically simulate an Urban Stress prediction for your immediate surroundings based on proximity to monitored cities.</p>
+                        <button id="btnScanLocation" onclick="initGeolocation()" class="border-[3px] border-text-accent font-sans font-black uppercase text-sm tracking-widest px-6 py-3 bg-text-accent text-white hover:bg-[#a93226] transition-colors shadow-[4px_4px_0_0_#0a0a0a] active:translate-y-1 active:translate-x-1 active:shadow-none">Start GPS Scan</button>
+                    </div>
+                    <div class="w-full md:w-1/2 border-2 border-border-thick bg-bg-base p-4 relative min-h-[140px] flex flex-col justify-center">
+                        <div id="geoStatus" class="font-mono text-[0.6rem] uppercase font-bold text-black/50 absolute top-2 right-2">AWAITING SENSOR...</div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <div class="font-sans font-bold text-[0.6rem] uppercase tracking-widest text-black/60 mb-1">Your Coordinates</div>
+                                <div class="font-mono font-black text-sm" id="geoCoords">--.----, --.----</div>
+                            </div>
+                            <div>
+                                <div class="font-sans font-bold text-[0.6rem] uppercase tracking-widest text-black/60 mb-1">Proximity Anchor</div>
+                                <div class="font-sans font-black text-sm text-text-accent" id="geoCity">Pending</div>
+                            </div>
+                            <div>
+                                <div class="font-sans font-bold text-[0.6rem] uppercase tracking-widest text-black/60 mb-1">Predicted AQI</div>
+                                <div class="font-mono font-black text-2xl" id="geoAqi">--</div>
+                            </div>
+                            <div>
+                                <div class="font-sans font-bold text-[0.6rem] uppercase tracking-widest text-text-accent mb-1">Estimated Stress</div>
+                                <div class="font-mono font-black text-3xl text-text-accent" id="geoStress">--</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cross-City Comparison Chart -->
+            <div class="mb-12 border-[3px] border-border-thick bg-bg-base p-6 shadow-[6px_6px_0_0_#0a0a0a]">
+                <div class="flex justify-between items-end mb-4 border-b border-border-thick pb-4">
+                    <div>
+                        <h2 class="font-sans font-black text-2xl uppercase tracking-tighter mb-1">Cross-City Intelligence</h2>
+                        <p id="chartDesc" class="font-serif text-sm italic text-black/80">AQI overlaid with Neural City street-level quality scores</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="setChartType('bar')" id="btnChartBar" class="font-sans font-bold uppercase text-xs tracking-widest border-2 border-border-thick px-3 py-1 bg-black text-white">Bar Chart</button>
+                        <button onclick="setChartType('correlation')" id="btnChartCorr" class="font-sans font-bold uppercase text-xs tracking-widest border-2 border-border-thick px-3 py-1 hover:bg-black hover:text-white transition-colors">Correlation</button>
+                        <button onclick="setChartType('radar')" id="btnChartRadar" class="font-sans font-bold uppercase text-xs tracking-widest border-2 border-border-thick px-3 py-1 hover:bg-black hover:text-white transition-colors">Radar</button>
+                    </div>
+                </div>
+                <div class="relative h-[400px] w-full">
+                    <canvas id="comparisonChart"></canvas>
+                </div>
+                
+                <!-- Dynamic Chart Explainer -->
+                <div id="chartExplainer" class="mt-6 bg-black text-white p-5 border-[3px] border-border-thick shadow-[4px_4px_0_0_#c0392b]">
+                    <!-- Injected by JS -->
+                </div>
+            </div>
+
+            <!-- Algorithmic Synthesis Engine -->
+            <div class="mb-12 border-[3px] border-border-thick bg-bg-base p-6 shadow-[6px_6px_0_0_#0a0a0a]">
+                <div class="flex justify-between items-end mb-4 border-b border-border-thick pb-4">
+                    <div>
+                        <h2 class="font-sans font-black text-2xl uppercase tracking-tighter mb-1">Data Processing Engine</h2>
+                        <p class="font-serif text-sm italic text-black/80">Advanced Data Science Pipeline: Z-Score, EWM, TOPSIS</p>
+                    </div>
+                </div>
+                
+                <div class="bg-white text-black p-4 mb-8 font-mono text-[0.65rem] md:text-sm leading-relaxed border-[3px] border-border-thick shadow-[4px_4px_0_0_#0a0a0a]">
+                    <div class="text-black font-black uppercase tracking-widest mb-2 border-b-2 border-border-thick pb-1 flex justify-between">
+                        <span>Advanced Data Science Pipeline</span>
+                        <span class="text-green-600">STATUS: ACTIVE</span>
+                    </div>
+                    <span class="text-black/50">1. Standardization: </span> <span class="text-black">Applied <span class="text-[#d97706] font-bold">Z-Score Normalization</span> to all environmental datasets to measure variance from mean.</span><br>
+                    <span class="text-black/50">2. Dynamic Weighting: </span> <span class="text-black">Utilized the <span class="text-[#3b82f6] font-bold">Entropy Weighting Method (EWM)</span> to autonomously assign weights based on data variance.</span><br>
+                    <span class="text-black/50">3. Multi-Criteria Ranking: </span> <span class="text-black">Executed the <span class="text-[#059669] font-bold">TOPSIS Algorithm</span> to calculate Euclidean distance from the mathematically ideal city.</span><br><br>
+                    <span class="text-text-accent font-bold">> OUTPUT = Urban Vulnerability Score</span>
+                </div>
+                
+                <div class="flex flex-col md:flex-row gap-8 justify-between items-stretch">
+                    <div class="grid grid-cols-2 gap-4 w-full md:w-1/2">
+                        <div class="border-[3px] border-border-thick p-3 bg-white relative">
+                            <div class="text-[0.65rem] uppercase tracking-widest text-black/60 font-bold mb-1">CPCB Feed</div>
+                            <div class="font-mono text-2xl text-black font-bold" id="synthAqi">--</div>
+                        </div>
+                        <div class="border-[3px] border-border-thick p-3 bg-white relative">
+                            <div class="text-[0.65rem] uppercase tracking-widest text-black/60 font-bold mb-1">IMD Telemetry</div>
+                            <div class="font-mono text-2xl text-black font-bold" id="synthHeat">--</div>
+                        </div>
+                        <div class="border-[3px] border-border-thick p-3 bg-white relative">
+                            <div class="text-[0.65rem] uppercase tracking-widest text-black/60 font-bold mb-1">Census Density</div>
+                            <div class="font-mono text-2xl text-black font-bold" id="synthDensity">--</div>
+                        </div>
+                        <div class="border-[3px] border-border-thick p-3 bg-white relative">
+                            <div class="text-[0.65rem] uppercase tracking-widest text-black/60 font-bold mb-1">ISRO Canopy</div>
+                            <div class="font-mono text-2xl text-black font-bold" id="synthGreen">--</div>
+                        </div>
+                    </div>
+                    
+                    <div class="w-full md:w-1/2 text-left flex flex-col justify-between">
+                        <div>
+                            <label class="block font-sans font-bold uppercase text-xs tracking-widest text-black/60 mb-2">Select Target Matrix</label>
+                            <select id="synthCitySelect" onchange="startSynthesisEngine(this.value)" class="w-full border-[3px] border-border-thick bg-white text-black p-3 outline-none font-sans font-black uppercase text-xl cursor-pointer hover:bg-black hover:text-white transition-colors"></select>
+                        </div>
+                        <div class="border-[3px] border-border-thick p-6 bg-black text-white relative mt-4 md:mt-0 flex-grow flex flex-col justify-center">
+                            <div class="text-[0.65rem] uppercase tracking-widest text-white/60 font-bold mb-2">Computed Output</div>
+                            <div class="flex items-center gap-4">
+                                <div class="font-sans font-black text-5xl md:text-6xl uppercase tracking-tighter text-text-accent transition-colors duration-200" id="synthOutput">00.0</div>
+                                <div id="synthSeverity" class="font-sans font-bold text-[0.65rem] uppercase tracking-widest px-2 py-1 bg-[#0a0a0a] text-white border border-white/20">--</div>
+                            </div>
+                            <div class="font-serif text-sm italic mt-2 text-white/80">Urban Vulnerability Score</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Engine Use Case Explainer -->
+            <div class="mb-12 grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="border-[3px] border-border-thick bg-bg-base p-6 shadow-[6px_6px_0_0_#0a0a0a]">
+                    <h3 class="font-sans font-black uppercase text-lg border-b-2 border-border-thick pb-1 mb-3">Urban Vulnerability vs Livability</h3>
+                    <p class="font-serif text-sm leading-relaxed text-black/80 mb-2">
+                        The <strong>Urban Vulnerability Score</strong> is a mathematical measurement of how close a city is to a "worst-case scenario"—a dangerous combination of high density, severe heat, and poor street conditions. <strong>Livability</strong> is the inverse; a high score indicates structural resilience.
+                    </p>
+                </div>
+                <div class="border-[3px] border-border-thick bg-bg-base p-6 shadow-[6px_6px_0_0_#0a0a0a]">
+                    <h3 class="font-sans font-black uppercase text-lg border-b-2 border-border-thick pb-1 mb-3">National Benchmarking (TOPSIS)</h3>
+                    <p class="font-serif text-sm leading-relaxed text-black/80 mb-2">
+                        Comparing megacities to tier-2 cities is flawed due to volume bias. <strong>Z-Score Normalization</strong> strips away raw volume differences. The <strong>TOPSIS Algorithm</strong> then ranks cities by measuring their exact geometric distance from an "Ideal City," ensuring unbiased benchmarking.
+                    </p>
+                </div>
+            </div>
+
+            <div class="my-12 border-t-[4px] border-border-thick"></div>
+
+            <!-- Table Section -->
+            <div class="flex flex-col mb-6 border-b-2 border-border-thick pb-2">
+                <h2 class="font-sans font-black text-2xl uppercase tracking-tighter mb-2">Table 1: City Rankings</h2>
+                <p id="tensionExplainer" class="font-serif text-sm italic text-black/80 hidden mb-4">Cities ranked by gap between street quality perception and actual air health</p>
+                <div class="font-sans font-bold text-xs uppercase tracking-wider flex flex-wrap gap-4 mt-2">
+                    <span>Sort by:</span><div id="sortTabs" class="flex flex-wrap gap-4"></div>
+                </div>
+            </div>
+
+            <div class="mb-4">
+                <div id="cardsContainer" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
+            </div>
+
+            <!-- Homepage Embedded Map & Insights -->
+            <div class="my-8 border-t-[4px] border-border-thick"></div>
+            <div class="flex flex-col md:flex-row gap-8 pb-20">
+                <div class="w-full md:w-2/3">
+                    <h3 class="font-sans font-black uppercase text-xl border-b-2 border-border-thick pb-1 mb-4">Live Territory Map</h3>
+                    <div class="h-[400px] border-[3px] border-border-thick relative">
+                        <div id="leafletMapHome" class="absolute inset-0 z-0 bg-[#e0dcd3]"></div>
+                        <div class="absolute bottom-4 right-4 z-10 bg-bg-base border-2 border-border-thick px-4 py-2 shadow-[4px_4px_0_0_#0a0a0a]">
+                            <a href="#mapview" class="font-sans font-bold uppercase text-xs hover:text-text-accent">Click for Full Map View →</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="w-full md:w-1/3">
+                    <h3 class="font-sans font-black uppercase text-xl border-b-2 border-border-thick pb-1 mb-4">Editorial Insights</h3>
+                    
+                    <div class="mb-6">
+                        <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-black/60 mb-2">Good Signals</div>
+                        <div class="border-[3px] border-border-thick p-3 bg-bg-base shadow-[4px_4px_0_0_#0a0a0a] mb-4">
+                            <div class="flex justify-between items-start mb-1">
+                                <h4 class="font-sans font-bold text-sm">Transit Hubs Lead Average</h4>
+                                <span class="font-black text-text-accent">54.6</span>
+                            </div>
+                            <p class="font-serif text-xs text-black/80">Tourist areas score 54.63 on average, significantly above the city ward baseline.</p>
+                        </div>
+                        <div class="border-[3px] border-border-thick p-3 bg-bg-base shadow-[4px_4px_0_0_#0a0a0a]">
+                            <div class="flex justify-between items-start mb-1">
+                                <h4 class="font-sans font-bold text-sm">Vasanth Nagar Leads All Wards</h4>
+                                <span class="font-black text-text-accent">61.6</span>
+                            </div>
+                            <p class="font-serif text-xs text-black/80">Vasanth Nagar scores 61.65, the highest among all analyzed wards.</p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-text-accent mb-2">Poor Signals</div>
+                        <div class="border-[3px] border-text-accent p-3 bg-[#fef9e7] shadow-[4px_4px_0_0_#c0392b]">
+                            <div class="flex justify-between items-start mb-1">
+                                <h4 class="font-sans font-bold text-sm text-text-accent">Iblur Ward in Poor Band</h4>
+                                <span class="font-black text-text-accent">34.9</span>
+                            </div>
+                            <p class="font-serif text-xs text-black/80">Ibluru scores 34.89, below the 35 Poor threshold. Munnekollala follows closely behind.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. MAP VIEW -->
+        <section id="view-mapview" class="view-section hidden flex-grow relative h-[70vh] border-[3px] border-border-thick mb-20 overflow-hidden">
+            <div id="leafletMapMain" class="absolute inset-0 z-0"></div>
+            
+            <!-- Map Overlay UI -->
+            <div class="absolute top-4 left-4 z-[400] w-80 bg-bg-base border-[3px] border-border-thick shadow-[6px_6px_0_0_#0a0a0a] p-4 font-sans text-sm">
+                <div class="flex justify-between items-center border-b-[3px] border-border-thick pb-2 mb-4">
+                    <h3 class="font-black uppercase tracking-tighter text-xl">Overlay Matrix</h3>
+                    <button class="font-black hover:text-text-accent text-lg">✕</button>
+                </div>
+                
+                <label class="block font-bold uppercase text-[0.65rem] tracking-widest mb-1 text-black/60">1. Target City</label>
+                <select id="overlayCitySelect" onchange="renderMapOverlay()" class="w-full border-2 border-border-thick bg-white p-2 mb-4 outline-none font-sans font-black uppercase"></select>
+                
+                <label class="block font-bold uppercase text-[0.65rem] tracking-widest mb-1 text-black/60">2. Neural Metric (Block Color)</label>
+                <select id="overlayPrimary" onchange="renderMapOverlay()" class="w-full border-2 border-border-thick bg-black text-white p-2 mb-4 outline-none font-sans font-black uppercase">
+                    <option value="urban_vulnerability" selected>Urban Vulnerability Score</option>
+                    <option value="walk_score">Walkability Score</option>
+                    <option value="clea_score">Cleanliness Score</option>
+                    <option value="road_score">Road Quality</option>
+                </select>
+
+                <label class="block font-bold uppercase text-[0.65rem] tracking-widest mb-1 text-text-accent">3. Public Data Overlay (Markers)</label>
+                <select id="overlaySecondary" onchange="renderMapOverlay()" class="w-full border-2 border-text-accent bg-[#fef9e7] text-text-accent p-2 mb-4 outline-none font-sans font-black uppercase">
+                    <option value="none">None</option>
+                    <option value="heat">IMD Surface Heat</option>
+                    <option value="density">Population Density</option>
+                    <option value="aqi">CPCB Air Quality</option>
+                </select>
+            </div>
+
+            <!-- Legend Overlay -->
+            <div class="absolute bottom-4 left-4 z-[400] bg-bg-base border-[3px] border-border-thick shadow-[4px_4px_0_0_#0a0a0a] p-3 font-sans w-64">
+                <h4 class="font-black uppercase text-xs tracking-widest border-b-2 border-border-thick pb-1 mb-2">Block Legend</h4>
+                <div class="flex items-center gap-2 mb-1"><div class="w-4 h-4 border border-black" style="background:#059669"></div><span class="text-[0.65rem] font-bold uppercase tracking-widest">Good (70-100)</span></div>
+                <div class="flex items-center gap-2 mb-1"><div class="w-4 h-4 border border-black" style="background:#d97706"></div><span class="text-[0.65rem] font-bold uppercase tracking-widest">Average (40-69)</span></div>
+                <div class="flex items-center gap-2 mb-3"><div class="w-4 h-4 border border-black" style="background:#c0392b"></div><span class="text-[0.65rem] font-bold uppercase tracking-widest">Poor (0-39)</span></div>
+                
+                <h4 class="font-black uppercase text-xs tracking-widest border-b-2 border-border-thick pb-1 mb-2 text-text-accent">Overlay Legend</h4>
+                <div class="flex items-center gap-2"><div class="w-4 h-4 rounded-full border-2 border-text-accent bg-transparent"></div><span class="text-[0.65rem] font-bold uppercase tracking-widest text-text-accent">Size = Intensity</span></div>
+            </div>
+
+            <!-- Stats Overlay -->
+            <div class="absolute top-4 right-4 z-[400] w-80 bg-bg-base border-2 border-border-thick shadow-[6px_6px_0_0_#0a0a0a] p-4 font-sans text-sm">
+                <h3 class="font-black uppercase tracking-widest text-xl mb-1" id="mapCityNameTitle">Bengaluru</h3>
+                <p class="font-bold text-xs uppercase tracking-widest border-b-2 border-border-thick pb-2 mb-4 text-black/70">City Statistics Snapshot</p>
+                <div class="flex justify-between items-end mb-4 border-b border-border-thin pb-4">
+                    <div>
+                        <div class="text-[0.65rem] font-bold uppercase tracking-widest text-black/60">Overall Score</div>
+                        <div class="text-3xl font-black">49.7</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[0.65rem] font-bold uppercase tracking-widest text-black/60">Data Pts</div>
+                        <div class="text-xl font-black">3,266</div>
+                    </div>
+                </div>
+                <div class="text-[0.65rem] font-bold uppercase tracking-widest text-black/60 mb-1">Quality Distribution</div>
+                <div class="flex h-3 border border-border-thick w-full mb-2">
+                    <div class="bg-black h-full" style="width: 57%"></div>
+                    <div class="bg-black/40 h-full" style="width: 39%"></div>
+                    <div class="bg-text-accent h-full" style="width: 4%"></div>
+                </div>
+                <div class="flex justify-between text-[0.6rem] font-bold uppercase font-mono tracking-tighter">
+                    <span>Good 57%</span><span>Avg 39%</span><span class="text-text-accent">Poor 4%</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. AREA WISE VIEW -->
+        <section id="view-areawise" class="view-section hidden flex-grow pb-20">
+            <div class="border-b-[4px] border-border-thick mb-6 pb-2">
+                <h2 class="font-sans font-black text-3xl uppercase tracking-tight">Area Wise Analysis</h2>
+            </div>
+            <div class="flex flex-col md:flex-row gap-8">
+                <div class="w-full md:w-1/3">
+                    <label class="block font-bold uppercase text-xs tracking-wider mb-2">Select Ward</label>
+                    <select class="w-full border-[3px] border-border-thick bg-transparent p-2 mb-6 outline-none font-sans font-bold text-lg">
+                        <option>Munnekollala</option>
+                        <option>Vasanth Nagar</option>
+                    </select>
+                    
+                    <div class="border-[3px] border-border-thick p-4 bg-bg-alt shadow-[6px_6px_0_0_#0a0a0a]">
+                        <div class="flex justify-between items-end border-b-2 border-border-thick pb-3 mb-4">
+                            <div><div class="text-[0.65rem] font-bold uppercase tracking-widest text-black/60">Rank</div><div class="text-2xl font-black">#1 / 243</div></div>
+                            <div class="text-right"><div class="text-[0.65rem] font-bold uppercase tracking-widest text-black/60">Overall Score</div><div class="text-3xl font-black text-text-accent">41.0</div></div>
+                        </div>
+                        <div class="space-y-2 font-mono text-sm">
+                            <div class="flex justify-between border-b border-border-thin pb-1"><span>Cleanliness</span> <span class="font-bold">60.0</span></div>
+                            <div class="flex justify-between border-b border-border-thin pb-1"><span>Walkability</span> <span class="font-bold">40.0</span></div>
+                            <div class="flex justify-between border-b border-border-thin pb-1"><span>Road Quality</span> <span class="font-bold">45.0</span></div>
+                            <div class="flex justify-between"><span>Encroachment</span> <span class="font-bold text-text-accent">25.0</span></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="w-full md:w-2/3 h-[500px] border-[3px] border-border-thick relative">
+                    <div id="leafletMapArea" class="absolute inset-0 z-0"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. PARAMETER WISE VIEW -->
+        <section id="view-parameterwise" class="view-section hidden flex-grow pb-20">
+            <div class="border-b-[4px] border-border-thick mb-6 pb-2 flex justify-between items-end flex-wrap gap-4">
+                <h2 class="font-sans font-black text-3xl uppercase tracking-tight">Parameter Wise Scores</h2>
+                <div class="flex gap-4">
+                    <input type="text" placeholder="Search wards..." class="border-2 border-border-thick bg-transparent px-3 py-1 outline-none font-sans text-sm w-48 focus:bg-white">
+                    <select class="border-2 border-border-thick bg-transparent px-3 py-1 outline-none font-sans font-bold text-sm">
+                        <option>All Areas</option><option>Top 5</option><option>Bottom 5</option>
+                    </select>
+                </div>
+            </div>
+            
+            <div class="overflow-x-auto border-y-[3px] border-border-thick">
+                <table class="w-full text-left border-collapse min-w-[900px]">
+                    <thead>
+                        <tr class="border-b-[3px] border-border-thick bg-bg-alt">
+                            <th class="py-3 px-4 font-sans font-black text-xs uppercase tracking-widest w-48">Area Name</th>
+                            <th class="py-3 px-4 font-sans font-black text-xs uppercase tracking-widest border-l border-border-thin w-24">Overall</th>
+                            <th class="py-3 px-2 text-center font-sans font-black text-[0.65rem] uppercase tracking-widest border-l border-border-thin">Clea <div class="font-normal lowercase text-[0.55rem] tracking-normal">(wt:1)</div></th>
+                            <th class="py-3 px-2 text-center font-sans font-black text-[0.65rem] uppercase tracking-widest border-l border-border-thin">Walk <div class="font-normal lowercase text-[0.55rem] tracking-normal">(wt:1)</div></th>
+                            <th class="py-3 px-2 text-center font-sans font-black text-[0.65rem] uppercase tracking-widest border-l border-border-thin">Road <div class="font-normal lowercase text-[0.55rem] tracking-normal">(wt:1)</div></th>
+                            <th class="py-3 px-2 text-center font-sans font-black text-[0.65rem] uppercase tracking-widest border-l border-border-thin">Dust <div class="font-normal lowercase text-[0.55rem] tracking-normal">(wt:1)</div></th>
+                            <th class="py-3 px-2 text-center font-sans font-black text-[0.65rem] uppercase tracking-widest border-l border-border-thin">Encr <div class="font-normal lowercase text-[0.55rem] tracking-normal">(wt:1)</div></th>
+                            <th class="py-3 px-2 text-center font-sans font-black text-[0.65rem] uppercase tracking-widest border-l border-border-thin">Aest <div class="font-normal lowercase text-[0.55rem] tracking-normal">(wt:0.5)</div></th>
+                        </tr>
+                    </thead>
+                    <tbody id="paramTableBody" class="font-serif">
+                        <!-- JS populated dummy rows to demonstrate table -->
+                    </tbody>
+                </table>
+            </div>
+            <div class="mt-4 flex justify-between items-center font-sans font-bold text-xs uppercase tracking-widest">
+                <span>Showing 10 records</span>
+                <div class="flex items-center gap-2">
+                    <button class="border-2 border-border-thick px-3 py-1 hover:bg-black hover:text-white transition-colors">Prev</button>
+                    <span class="px-3 py-1">Page 1 of 25</span>
+                    <button class="border-2 border-border-thick px-3 py-1 hover:bg-black hover:text-white transition-colors">Next</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. DOWNLOAD REPORTS VIEW -->
+        <section id="view-reports" class="view-section hidden flex-grow pb-20 max-w-3xl mx-auto w-full pt-12">
+            <div class="text-center mb-12 border-b-[4px] border-border-thick pb-6">
+                <h2 class="font-serif font-black text-5xl tracking-tight mb-4 uppercase">City Reports directory</h2>
+                <p class="font-sans font-bold text-[0.7rem] uppercase tracking-widest text-black/70 mb-4">Browse and download available city intelligence reports.</p>
+                <button class="border-2 border-border-thick font-sans font-bold uppercase text-xs px-4 py-1.5 hover:bg-black hover:text-white transition-colors">Contact Editorial Desk</button>
+            </div>
+            
+            <div class="flex flex-col border-y-[3px] border-border-thick" id="reportsList">
+                <!-- JS Populated -->
+            </div>
+        </section>
+
+        <!-- 6. CITY DETAIL VIEW -->
+        <section id="view-city" class="view-section hidden flex-grow pb-20 pt-6">
+            <div class="border-b-[4px] border-border-thick pb-4 mb-8">
+                <a href="#dashboard" class="font-sans font-bold uppercase text-xs tracking-widest text-black/60 hover:text-text-accent mb-2 inline-block">← Back to Rankings</a>
+                <div class="flex justify-between items-end flex-wrap gap-4">
+                    <h2 class="font-serif font-black text-5xl md:text-6xl tracking-tight" id="cityDetailName">Bengaluru</h2>
+                    <div class="text-right">
+                        <div class="font-sans font-bold uppercase text-xs tracking-widest text-black/60">Composite Livability</div>
+                        <div class="font-sans font-black text-5xl text-text-accent" id="cityDetailScore">49.7</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- FEEL OF THE CITY VIBE -->
+            <div class="mb-8 border-[3px] border-text-accent p-6 bg-[#fef9e7] shadow-[6px_6px_0_0_#c0392b] relative">
+                <div class="absolute -top-3 left-4 bg-text-accent text-white font-sans font-bold text-[0.6rem] uppercase tracking-widest px-2 py-0.5">Street Intelligence Vibe</div>
+                <p id="cityVibeText" class="font-serif text-lg leading-relaxed text-black font-bold italic">
+                    "A suffocating canopy of 248 AQI and 46° heat presses down on 29k people per sq km. Yet, the central arteries maintain a stubborn, engineered cleanliness. The tension is palpable."
+                </p>
+            </div>
+
+            <div class="flex flex-col md:flex-row gap-8 mb-8">
+                <div class="w-full md:w-2/3">
+                    <h3 class="font-sans font-black uppercase text-xl border-b-2 border-border-thick pb-1 mb-4">Urban Stress Breakdown</h3>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                        <div class="border-[3px] border-border-thick p-4 bg-bg-base shadow-[4px_4px_0_0_#0a0a0a]">
+                            <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-black/60 mb-1">CPCB AQI</div>
+                            <div class="font-sans font-black text-3xl" id="cdAqi">95</div>
+                        </div>
+                        <div class="border-[3px] border-border-thick p-4 bg-bg-base shadow-[4px_4px_0_0_#0a0a0a]">
+                            <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-black/60 mb-1">IMD Heat</div>
+                            <div class="font-sans font-black text-3xl" id="cdHeat">35.5°</div>
+                        </div>
+                        <div class="border-[3px] border-border-thick p-4 bg-bg-base shadow-[4px_4px_0_0_#0a0a0a]">
+                            <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-black/60 mb-1">Census Density</div>
+                            <div class="font-sans font-black text-2xl" id="cdDensity">11k/km²</div>
+                        </div>
+                        <div class="border-[3px] border-border-thick p-4 bg-bg-base shadow-[4px_4px_0_0_#0a0a0a]">
+                            <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-black/60 mb-1">ISRO Green</div>
+                            <div class="font-sans font-black text-3xl" id="cdGreen">18%</div>
+                        </div>
+                    </div>
+                    
+                    <h3 class="font-sans font-black uppercase text-xl border-b-2 border-border-thick pb-1 mb-4">Neural Street-Level Assessment</h3>
+                    <div class="border-[3px] border-border-thick p-6 bg-bg-alt shadow-[6px_6px_0_0_#0a0a0a]">
+                        <div class="grid grid-cols-2 gap-y-4 font-mono text-sm md:text-base">
+                            <div class="flex justify-between border-b border-border-thin pb-1 mr-2 md:mr-4"><span>Cleanliness</span> <span class="font-bold" id="cdClea">55.2</span></div>
+                            <div class="flex justify-between border-b border-border-thin pb-1 ml-2 md:ml-4"><span>Walkability</span> <span class="font-bold" id="cdWalk">45.7</span></div>
+                            <div class="flex justify-between border-b border-border-thin pb-1 mr-2 md:mr-4"><span>Road Quality</span> <span class="font-bold" id="cdRoad">49.5</span></div>
+                            <div class="flex justify-between border-b border-border-thin pb-1 ml-2 md:ml-4"><span>Dust Control</span> <span class="font-bold" id="cdDust">47.3</span></div>
+                            <div class="flex justify-between mr-2 md:mr-4"><span>Encroachment</span> <span class="font-bold text-text-accent" id="cdEncr">61.2</span></div>
+                            <div class="flex justify-between ml-2 md:ml-4"><span>Aesthetics</span> <span class="font-bold" id="cdAest">54.7</span></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="w-full md:w-1/3">
+                    <h3 class="font-sans font-black uppercase text-xl border-b-2 border-border-thick pb-1 mb-4">Territory Map</h3>
+                    <div class="h-[300px] border-[3px] border-border-thick relative mb-6">
+                        <div id="leafletMapCity" class="absolute inset-0 z-0 bg-[#e0dcd3]"></div>
+                    </div>
+                    
+                    <h3 class="font-sans font-black uppercase text-xl border-b-2 border-border-thick pb-1 mb-4 mt-8">Parameter Radar</h3>
+                    <div class="h-[250px] border-[3px] border-border-thick bg-bg-base shadow-[4px_4px_0_0_#0a0a0a] p-2">
+                        <canvas id="cityRadarChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="mt-auto border-t border-border-thin py-8 text-center text-xs font-sans bg-bg-base">
+            <p class="font-bold uppercase tracking-wider mb-1">© 2026 Neural City Data Journalism Desk</p>
+            <p class="text-[0.65rem] text-black/60 uppercase tracking-widest">All Maps and Dashboards dynamically synthesized from pure JS</p>
+        </footer>
+    </div>
+
+    <!-- Application Logic -->
+    <script>
+        const CITIES = [
+            { id: "ind", name: "Indore", aqi: 80, heat: 42.5, density: 9500, green: 15, neural_score: 47.8, clea_score: 57.5, walk_score: 44.3, road_score: 49.6, dust_score: 45.7, encr_score: 46.4, aest_score: 44.3, wards: 85, data_pts: 1959 },
+            { id: "viz", name: "Vizag", aqi: 85, heat: 38.0, density: 8200, green: 22, neural_score: 49.1, clea_score: 56.0, walk_score: 44.6, road_score: 52.2, dust_score: 46.9, encr_score: 46.6, aest_score: 56.0, wards: 98, data_pts: 2334 },
+            { id: "ban", name: "Bengaluru", aqi: 95, heat: 35.5, density: 11000, green: 18, neural_score: 49.7, clea_score: 55.2, walk_score: 45.7, road_score: 49.5, dust_score: 47.3, encr_score: 61.2, aest_score: 54.7, wards: 243, data_pts: 3277 },
+            { id: "che", name: "Chennai", aqi: 85, heat: 39.5, density: 26000, green: 12, neural_score: 43.5, clea_score: 54.2, walk_score: 45.2, road_score: 48.3, dust_score: 45.0, encr_score: 42.7, aest_score: 51.0, wards: 201, data_pts: 2101 },
+            { id: "jha", name: "Jhansi", aqi: 120, heat: 46.0, density: 7500, green: 8, neural_score: 40.2, clea_score: 53.9, walk_score: 43.2, road_score: 40.7, dust_score: 37.3, encr_score: 36.7, aest_score: 60.5, wards: 60, data_pts: 2732 },
+            { id: "ahm", name: "Ahmedabad", aqi: 140, heat: 44.5, density: 12000, green: 9, neural_score: 42.6, clea_score: 53.7, walk_score: 42.3, road_score: 49.8, dust_score: 43.4, encr_score: 59.7, aest_score: 58.9, wards: 49, data_pts: 2476 },
+            { id: "hyd", name: "Hyderabad", aqi: 110, heat: 41.5, density: 10500, green: 14, neural_score: 45.9, clea_score: 51.1, walk_score: 45.9, road_score: 50.4, dust_score: 43.0, encr_score: 48.5, aest_score: 48.8, wards: 145, data_pts: 2990 },
+            { id: "mum", name: "Mumbai", aqi: 130, heat: 36.5, density: 32000, green: 11, neural_score: 48.0, clea_score: 49.5, walk_score: 44.3, road_score: 46.8, dust_score: 41.7, encr_score: 47.2, aest_score: 51.0, wards: 228, data_pts: 4057 },
+            { id: "gur", name: "Gurgaon", aqi: 210, heat: 45.0, density: 8500, green: 10, neural_score: 46.1, clea_score: 49.4, walk_score: 49.0, road_score: 48.9, dust_score: 39.2, encr_score: 62.0, aest_score: 52.8, wards: 35, data_pts: 2212 },
+            { id: "sur", name: "Surat", aqi: 125, heat: 38.5, density: 13500, green: 13, neural_score: 46.2, clea_score: 48.8, walk_score: 45.8, road_score: 45.9, dust_score: 39.4, encr_score: 49.3, aest_score: 49.9, wards: 98, data_pts: 1726 },
+            { id: "luc", name: "Lucknow", aqi: 165, heat: 44.0, density: 9800, green: 11, neural_score: 40.5, clea_score: 46.6, walk_score: 45.7, road_score: 51.1, dust_score: 38.6, encr_score: 58.4, aest_score: 65.1, wards: 112, data_pts: 3979 },
+            { id: "del", name: "NCT of Delhi", aqi: 248, heat: 46.5, density: 29000, green: 21, neural_score: 51.0, clea_score: 44.0, walk_score: 46.0, road_score: 48.3, dust_score: 41.8, encr_score: 52.9, aest_score: 54.3, wards: 251, data_pts: 2754 }
+        ];
+
+        // ADVANCED DATA SCIENCE ENGINE
+        // 1. Calculate SEM Baseline (Deficit) and prepare raw matrix
+        CITIES.forEach(c => {
+            const semAvg = (c.clea_score + c.walk_score + c.road_score + c.dust_score + c.encr_score + c.aest_score) / 6;
+            c.sem_deficit = 100 - semAvg; // Higher is worse
+            c.neural_score = parseFloat(semAvg.toFixed(1));
+        });
+
+        // 2. Z-Score Normalization
+        const params = ['sem_deficit', 'aqi', 'heat', 'density', 'green'];
+        const stats = {};
+        params.forEach(p => {
+            const vals = CITIES.map(c => c[p]);
+            const mean = vals.reduce((a, b) => a + b) / vals.length;
+            const stdDev = Math.sqrt(vals.reduce((sq, n) => sq + Math.pow(n - mean, 2), 0) / vals.length) || 1;
+            stats[p] = { mean, stdDev };
+            CITIES.forEach(c => {
+                c[`z_${p}`] = (c[p] - mean) / stdDev;
+            });
+        });
+
+        // 3. Entropy Weighting Method (EWM)
+        const entropyWeights = {};
+        params.forEach(p => {
+            const minZ = Math.min(...CITIES.map(c => c[`z_${p}`]));
+            const shiftedZ = CITIES.map(c => c[`z_${p}`] - minZ + 0.001); // avoid zero
+            const sumZ = shiftedZ.reduce((a, b) => a + b);
+            const pVals = shiftedZ.map(z => z / sumZ);
+            
+            const k = 1 / Math.log(CITIES.length);
+            const entropy = -k * pVals.reduce((sum, val) => sum + (val * Math.log(val)), 0);
+            entropyWeights[p] = 1 - entropy;
+        });
+        
+        const sumWeights = Object.values(entropyWeights).reduce((a, b) => a + b);
+        for(let key in entropyWeights) {
+            entropyWeights[key] = entropyWeights[key] / sumWeights;
+        }
+
+        // Apply constraints: SEM Deficit = 40%, EWM distributes the remaining 60% to Env datasets
+        const envSum = entropyWeights['aqi'] + entropyWeights['heat'] + entropyWeights['density'] + entropyWeights['green'];
+        const finalWeights = {
+            'sem_deficit': 0.40,
+            'aqi': (entropyWeights['aqi'] / envSum) * 0.60,
+            'heat': (entropyWeights['heat'] / envSum) * 0.60,
+            'density': (entropyWeights['density'] / envSum) * 0.60,
+            'green': (entropyWeights['green'] / envSum) * 0.60
+        };
+
+        // 4. TOPSIS Ranking
+        CITIES.forEach(c => {
+            params.forEach(p => {
+                c[`v_${p}`] = c[`z_${p}`] * finalWeights[p];
+            });
+        });
+
+        const idealBest = {};
+        const idealWorst = {};
+        params.forEach(p => {
+            const vals = CITIES.map(c => c[`v_${p}`]);
+            if (p === 'green') {
+                idealBest[p] = Math.max(...vals); // Ideal city has max green
+                idealWorst[p] = Math.min(...vals);
+            } else {
+                idealBest[p] = Math.min(...vals); // Ideal city has min AQI/Heat/Deficit
+                idealWorst[p] = Math.max(...vals);
+            }
+        });
+
+        CITIES.forEach(c => {
+            let distBest = 0;
+            let distWorst = 0;
+            params.forEach(p => {
+                distBest += Math.pow(c[`v_${p}`] - idealBest[p], 2);
+                distWorst += Math.pow(c[`v_${p}`] - idealWorst[p], 2);
+            });
+            distBest = Math.sqrt(distBest);
+            distWorst = Math.sqrt(distWorst);
+            
+            // Vulnerability metric: further from Ideal Best = More Vulnerable
+            const vulnerability_ratio = distBest / (distBest + distWorst);
+            c.urban_vulnerability = parseFloat((vulnerability_ratio * 100).toFixed(1));
+            
+            // Legacy mapping
+            c.stress_index = c.urban_vulnerability;
+            c.composite_score = parseFloat((100 - c.urban_vulnerability).toFixed(1));
+            c.tension = parseFloat((c.sem_deficit - c.urban_vulnerability).toFixed(1));
+        });
+
+        // Hash Routing
+        const router = () => {
+            const hashRaw = window.location.hash || '#dashboard';
+            const [hash, query] = hashRaw.split('?');
+            
+            document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+            const target = document.querySelector(`#view-${hash.replace('#', '')}`);
+            if (target) target.classList.remove('hidden');
+            
+            // Update nav styles
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('underline', 'text-text-accent');
+                if(btn.getAttribute('href') === hash || (hash.match(/areawise|parameterwise|reports/) && btn.innerText.includes('Data'))) {
+                    btn.classList.add('underline', 'text-text-accent');
+                }
+            });
+
+            // Init maps if needed
+            if (hash === '#dashboard' && !window.homeMapInit) initHomeMap();
+            if (hash === '#mapview' && !window.mainMapInit) initMainMap();
+            if (hash === '#areawise' && !window.areaMapInit) initAreaMap();
+            if (hash === '#city' && query) {
+                const id = query.split('=')[1];
+                renderCityDetail(id);
+            }
+        };
+        window.addEventListener('hashchange', router);
+        window.addEventListener('DOMContentLoaded', () => { router(); initDashboard(); initParameterTable(); initReports(); initSynthesis(); });
+
+        function generateVibe(city) {
+            const heatStr = city.heat > 40 ? `A sweltering ${city.heat}° heat` : `A moderate ${city.heat}° climate`;
+            const densityStr = city.density > 15000 ? `presses down on a hyper-dense ${Math.round(city.density/1000)}k/km² core.` : `blankets the ${Math.round(city.density/1000)}k/km² spread.`;
+            const aqiStr = city.aqi > 150 ? `The air tastes of dust and exhaust (${city.aqi} AQI),` : `The skies remain relatively clear (${city.aqi} AQI),`;
+            const cleanStr = city.clea_score > 50 ? `yet the central arteries maintain a stubborn, engineered cleanliness.` : `matching the gritty, unpolished reality of the streets.`;
+            return `"${heatStr} ${densityStr} ${aqiStr} ${cleanStr} The tension is palpable."`;
+        }
+
+        let cityRadarInstance = null;
+        function renderCityDetail(id) {
+            const city = CITIES.find(c => c.id === id);
+            if (!city) return;
+            
+            document.getElementById('cityDetailName').innerText = city.name;
+            document.getElementById('cityDetailScore').innerText = city.composite_score.toFixed(1);
+            document.getElementById('cityVibeText').innerText = generateVibe(city);
+            document.getElementById('cdAqi').innerText = city.aqi;
+            document.getElementById('cdHeat').innerText = city.heat.toFixed(1) + '°';
+            document.getElementById('cdDensity').innerText = Math.round(city.density/1000) + 'k/km²';
+            document.getElementById('cdGreen').innerText = city.green + '%';
+            document.getElementById('cdClea').innerText = city.clea_score.toFixed(1);
+            document.getElementById('cdWalk').innerText = city.walk_score.toFixed(1);
+            document.getElementById('cdRoad').innerText = city.road_score.toFixed(1);
+            document.getElementById('cdDust').innerText = city.dust_score.toFixed(1);
+            document.getElementById('cdEncr').innerText = city.encr_score.toFixed(1);
+            document.getElementById('cdAest').innerText = city.aest_score.toFixed(1);
+
+            // Re-init map and chart after DOM layout is calculated
+            setTimeout(() => {
+                const cityCoords = {
+                    "ind": [22.7196, 75.8577], "viz": [17.6868, 83.2185], "ban": [12.9716, 77.5946],
+                    "che": [13.0827, 80.2707], "jha": [25.4484, 78.5685], "ahm": [23.0225, 72.5714],
+                    "hyd": [17.3850, 78.4867], "mum": [19.0760, 72.8777], "gur": [28.4595, 77.0266],
+                    "sur": [21.1702, 72.8311], "luc": [26.8467, 80.9462], "del": [28.6139, 77.2090]
+                };
+                
+                const coords = cityCoords[city.id] || [22, 79];
+                
+                if (!window.cityMap) {
+                    window.cityMap = L.map('leafletMapCity', { zoomControl: false }).setView(coords, 11);
+                    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png').addTo(window.cityMap);
+                } else {
+                    window.cityMap.setView(coords, 11);
+                }
+                
+                if (window.cityMapMarker) {
+                    window.cityMap.removeLayer(window.cityMapMarker);
+                    window.cityMapMarker = null;
+                }
+                if (window.cityMapMarkers) {
+                    window.cityMapMarkers.forEach(m => window.cityMap.removeLayer(m));
+                }
+                window.cityMapMarkers = [];
+                
+                // Base city center marker
+                window.cityMapMarkers.push(L.circleMarker(coords, {radius: 10, fillColor: '#0a0a0a', color: '#ffffff', weight: 2, fillOpacity: 1, zIndexOffset: 1000}).addTo(window.cityMap));
+
+                // Generate simulated interactive locations (Wards) based on city.wards
+                let randSeed = city.name.charCodeAt(0) + city.wards;
+                function getRand() {
+                    let x = Math.sin(randSeed++) * 10000;
+                    return x - Math.floor(x);
+                }
+
+                const locationCount = Math.min(80, city.wards); // Cap at 80 distinct locations for UI performance
+                
+                for(let i=1; i<=locationCount; i++) {
+                    // Spread the locations out more evenly to cover the territory
+                    const u1 = getRand() || 0.001; 
+                    const u2 = getRand();
+                    
+                    const z0 = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+                    const z1 = Math.sqrt(-2.0 * Math.log(u1)) * Math.sin(2.0 * Math.PI * u2);
+                    
+                    const latOff = z0 * 0.05; 
+                    const lngOff = z1 * 0.05 * 1.2; 
+                    
+                    // Simulate local variations for the specific ward (Inverted for Vulnerability)
+                    const mockVuln = Math.max(0, Math.min(100, city.urban_vulnerability + ((getRand() - 0.5) * 30)));
+                    const ptColor = mockVuln >= 66 ? '#c0392b' : mockVuln >= 36 ? '#d97706' : '#059669'; // High vuln = red, Low = green
+                    
+                    const marker = L.circleMarker([coords[0] + latOff, coords[1] + lngOff], {
+                        radius: 8, fillColor: ptColor, color: '#0a0a0a', weight: 2, fillOpacity: 0.9
+                    }).addTo(window.cityMap);
+                    
+                    // Add an interactive popup with simulated telemetry for this specific location
+                    marker.bindPopup(`
+                        <div class="font-sans font-black uppercase tracking-widest border-b border-border-thick pb-1 mb-2">Zone ${i}</div>
+                        <div class="font-serif text-sm leading-relaxed">
+                            Vulnerability: <strong style="color:${ptColor}">${mockVuln.toFixed(1)}</strong><br>
+                            Cleanliness: ${Math.max(0, Math.min(100, city.clea_score + ((getRand()-0.5)*20))).toFixed(1)}<br>
+                            Walkability: ${Math.max(0, Math.min(100, city.walk_score + ((getRand()-0.5)*20))).toFixed(1)}
+                        </div>
+                    `);
+                    
+                    window.cityMapMarkers.push(marker);
+                }
+                
+                window.cityMap.invalidateSize();
+
+                // Radar Chart
+                const rCtx = document.getElementById('cityRadarChart').getContext('2d');
+                if(window.cityRadarInstance) window.cityRadarInstance.destroy();
+                window.cityRadarInstance = new Chart(rCtx, {
+                    type: 'radar',
+                    data: {
+                        labels: ['Cleanliness', 'Walkability', 'Roads', 'Dust', 'Encroachment', 'Aesthetics'],
+                        datasets: [{
+                            label: city.name,
+                            data: [city.clea_score, city.walk_score, city.road_score, city.dust_score, city.encr_score, city.aest_score],
+                            backgroundColor: 'rgba(192, 57, 43, 0.2)', borderColor: '#c0392b', pointBackgroundColor: '#0a0a0a', borderWidth: 2
+                        }]
+                    },
+                    options: { 
+                        responsive: true, maintainAspectRatio: false, 
+                        scales: { r: { min: 0, max: 100, ticks: { display: false }, grid: { color: 'rgba(10,10,10,0.2)' }, pointLabels: { font: { family: 'Inter', weight: 'bold' } } } },
+                        plugins: { legend: { display: false } }
+                    }
+                });
+            }, 150);
+        }
+
+        // --- DASHBOARD INIT ---
+        function initHomeMap() {
+            window.homeMapInit = true;
+            const map = L.map('leafletMapHome', { zoomControl: false }).setView([22.0, 79.0], 4);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+            const cityCoords = {
+                "ind": [22.7196, 75.8577], "viz": [17.6868, 83.2185], "ban": [12.9716, 77.5946],
+                "che": [13.0827, 80.2707], "jha": [25.4484, 78.5685], "ahm": [23.0225, 72.5714],
+                "hyd": [17.3850, 78.4867], "mum": [19.0760, 72.8777], "gur": [28.4595, 77.0266],
+                "sur": [21.1702, 72.8311], "luc": [26.8467, 80.9462], "del": [28.6139, 77.2090]
+            };
+
+            CITIES.forEach(city => {
+                if(cityCoords[city.id]) {
+                    let color = '#059669'; // GOOD
+                    if(city.aqi > 50) color = '#ca8a04'; // MODERATE
+                    if(city.aqi > 100) color = '#ea580c'; // UNHEALTHY
+                    if(city.aqi > 200) color = '#c0392b'; // VERY UNHEALTHY (accent)
+                    if(city.aqi > 300) color = '#6b21a8'; // HAZARDOUS
+
+                    const circle = L.circleMarker(cityCoords[city.id], { 
+                        radius: 8, fillColor: color, color: '#0a0a0a', weight: 2, fillOpacity: 1 
+                    }).addTo(map);
+                    
+                    circle.bindPopup(`<div class="font-sans font-black uppercase tracking-widest border-b border-border-thick pb-1 mb-1">${city.name}</div><div class="font-serif">AQI: <strong style="color:${color}">${city.aqi}</strong><br>Tension Index: <strong>${city.tension}</strong></div>`);
+                }
+            });
+        }
+        let currentSort = 'Urban Vulnerability Score';
+        const SORTS = [
+            { id: 'Composite Livability', fn: (a,b) => b.composite_score - a.composite_score },
+            { id: 'Urban Vulnerability Score', fn: (a,b) => b.stress_index - a.stress_index },
+            { id: 'Overall Score', fn: (a,b) => b.neural_score - a.neural_score },
+            { id: 'Cleanliness', fn: (a,b) => b.clea_score - a.clea_score },
+            { id: 'Walkability', fn: (a,b) => b.walk_score - a.walk_score },
+            { id: 'Road Quality', fn: (a,b) => b.road_score - a.road_score },
+            { id: 'Dust Control', fn: (a,b) => b.dust_score - a.dust_score },
+            { id: 'Encroachment Control', fn: (a,b) => b.encr_score - a.encr_score },
+            { id: 'Aesthetics', fn: (a,b) => b.aest_score - a.aest_score },
+            { id: 'Tension Index', fn: (a,b) => b.tension - a.tension }
+        ];
+
+        function renderTabs() {
+            const container = document.getElementById('sortTabs');
+            container.innerHTML = '';
+            SORTS.forEach(sort => {
+                const btn = document.createElement('button');
+                btn.className = `hover:text-text-accent transition-colors ${currentSort === sort.id ? 'underline decoration-2 underline-offset-4 text-text-accent font-bold' : 'text-black/60 font-bold'}`;
+                btn.innerText = sort.id;
+                btn.onclick = () => { currentSort = sort.id; renderTabs(); renderCards(); };
+                container.appendChild(btn);
+            });
+            document.getElementById('tensionExplainer').classList.toggle('hidden', currentSort !== 'Tension Index');
+        }
+
+        function getSeverity(aqi) {
+            if (aqi <= 50) return { l: 'GOOD', c: 'bg-emerald-600' };
+            if (aqi <= 100) return { l: 'MODERATE', c: 'bg-yellow-600' };
+            if (aqi <= 200) return { l: 'UNHEALTHY', c: 'bg-orange-600' };
+            if (aqi <= 300) return { l: 'VERY UNHEALTHY', c: 'bg-text-accent' };
+            return { l: 'HAZARDOUS', c: 'bg-purple-800' };
+        }
+
+        function renderCards() {
+            const container = document.getElementById('cardsContainer');
+            container.innerHTML = '';
+            const activeSort = SORTS.find(s => s.id === currentSort);
+            let sortedCities = [...CITIES].sort(activeSort.fn);
+
+            sortedCities.forEach((city, i) => {
+                const sev = getSeverity(city.aqi);
+                const card = document.createElement('div');
+                card.className = `border-[3px] border-border-thick bg-bg-base p-4 shadow-[6px_6px_0_0_#0a0a0a] transition-transform hover:-translate-y-1 hover:shadow-[8px_8px_0_0_#0a0a0a] cursor-pointer flex flex-col justify-between`;
+                
+                card.onclick = () => window.location.hash = '#city?id=' + city.id;
+
+                card.onmouseenter = () => {
+                    card.style.backgroundColor = '#fef9e7'; 
+                    if (city.aqi > 200) card.classList.add('anim-smog');
+                    else if (city.dust_score < 42) card.classList.add('anim-dust');
+                    else if (city.walk_score < 44) card.classList.add('anim-rain');
+                    else if (city.encr_score < 47) card.classList.add('anim-texture');
+                    else if (city.aqi < 70) card.classList.add('anim-shimmer');
+                };
+                card.onmouseleave = () => {
+                    card.style.backgroundColor = '';
+                    card.classList.remove('anim-smog', 'anim-dust', 'anim-rain', 'anim-texture', 'anim-shimmer');
+                };
+
+                let tensionHtml = currentSort === 'Tension Index' ? `<span class="text-text-accent text-sm ml-2 font-sans font-bold">[${city.tension}]</span>` : '';
+                let scoreDisplay = currentSort === 'Urban Vulnerability Score' ? city.stress_index.toFixed(1) : currentSort === 'Composite Livability' ? city.composite_score.toFixed(1) : city.neural_score.toFixed(1);
+
+                card.innerHTML = `
+                    <div class="flex justify-between items-start border-b-2 border-border-thick pb-3 mb-3 relative z-10">
+                        <div>
+                            <div class="font-sans font-bold text-xs uppercase tracking-widest text-black/60 mb-1">Rank #${i + 1}</div>
+                            <div class="font-serif font-black text-3xl leading-none">${city.name} ${tensionHtml}</div>
+                        </div>
+                        <div class="text-right">
+                            <div class="font-sans font-bold text-xs uppercase tracking-widest text-black/60 mb-1">Score</div>
+                            <div class="font-sans font-black text-3xl leading-none text-text-accent">${scoreDisplay}</div>
+                        </div>
+                    </div>
+                    
+                    <div class="relative z-10 mb-4 flex-grow">
+                        <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-black/60 mb-1">Coverage Details</div>
+                        <div class="font-sans text-[0.7rem] bg-[#f5f0e8] border border-border-thin inline-block px-2 py-1 tracking-widest uppercase mb-3">
+                            Data pts: <span class="font-black">${city.data_pts}</span> &nbsp;·&nbsp; Wards: <span class="font-black">${city.wards}</span>
+                        </div>
+                        
+                        <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-black/60 mb-1">Sub-Scores</div>
+                        <div class="font-sans text-[0.65rem] bg-[#f5f0e8] border border-border-thin inline-block px-2 py-1 tracking-tighter" style="font-family: monospace; line-height: 1.6;">
+                            Clea ${city.clea_score.toFixed(1)} · Walk ${city.walk_score.toFixed(1)} · Road ${city.road_score.toFixed(1)}<br>Dust ${city.dust_score.toFixed(1)} · Encr ${city.encr_score.toFixed(1)} · Aest ${city.aest_score.toFixed(1)}
+                        </div>
+                    </div>
+
+                    <div class="border-t border-border-thin pt-3 flex justify-between items-end relative z-10">
+                        <div>
+                            <div class="font-sans font-bold text-[0.65rem] uppercase tracking-widest text-black/60 mb-1">Air Quality</div>
+                            <div class="font-sans font-black text-2xl">${city.aqi} AQI</div>
+                        </div>
+                        <div class="font-sans font-bold text-[0.6rem] uppercase tracking-widest px-2 py-1 text-white ${sev.c}">
+                            ${sev.l}
+                        </div>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+        function initDashboard() { renderTabs(); renderCards(); setChartType('bar'); }
+
+        let comparisonChartInstance = null;
+        let currentChartType = 'bar';
+
+        function setChartType(type) {
+            currentChartType = type;
+            document.getElementById('btnChartBar').className = type === 'bar' ? 'font-sans font-bold uppercase text-xs tracking-widest border-2 border-border-thick px-3 py-1 bg-black text-white' : 'font-sans font-bold uppercase text-xs tracking-widest border-2 border-border-thick px-3 py-1 hover:bg-black hover:text-white transition-colors';
+            document.getElementById('btnChartCorr').className = type === 'correlation' ? 'font-sans font-bold uppercase text-xs tracking-widest border-2 border-border-thick px-3 py-1 bg-black text-white' : 'font-sans font-bold uppercase text-xs tracking-widest border-2 border-border-thick px-3 py-1 hover:bg-black hover:text-white transition-colors';
+            document.getElementById('btnChartRadar').className = type === 'radar' ? 'font-sans font-bold uppercase text-xs tracking-widest border-2 border-border-thick px-3 py-1 bg-black text-white' : 'font-sans font-bold uppercase text-xs tracking-widest border-2 border-border-thick px-3 py-1 hover:bg-black hover:text-white transition-colors';
+            document.getElementById('chartDesc').innerText = type === 'bar' ? 'AQI overlaid with Livability & Vulnerability' : type === 'correlation' ? 'Pearson Correlation (r) between Street Model and Environmental variables' : 'Multi-dimensional analysis of Top 6 Cities';
+            
+            const explainer = document.getElementById('chartExplainer');
+            if (type === 'bar') {
+                explainer.innerHTML = `
+                    <h3 class="font-sans font-bold uppercase tracking-widest text-text-accent text-xs mb-2">Citizen Use Case: Understanding Local Livability</h3>
+                    <p class="font-serif text-sm leading-relaxed mb-2 text-white/90">
+                        <strong>Why plot AQI against Livability?</strong> Raw numbers like "AQI 150" are hard to contextualize. By plotting the AQI against the <em class="text-[#10b981]">Livability Score</em> and the <em class="text-[#c0392b]">Vulnerability Score</em>, citizens can easily see the direct relationship between their street environment and health risks.
+                    </p>
+                    <p class="font-serif text-sm leading-relaxed text-white/70">
+                        This view empowers citizens to understand exactly why their city feels unsafe or polluted, bridging the gap between abstract environmental data and actual lived experience.
+                    </p>
+                `;
+            } else if (type === 'correlation') {
+                explainer.innerHTML = `
+                    <h3 class="font-sans font-bold uppercase tracking-widest text-text-accent text-xs mb-2">Municipal Use Case: Root Cause Analysis</h3>
+                    <p class="font-serif text-sm leading-relaxed mb-2 text-white/90">
+                        <strong>What is the Pearson Correlation (r)?</strong> It measures if two variables are statistically linked. If the correlation between <em>Dust Control</em> and <em>PM2.5</em> is highly positive, it mathematically proves that as street dust worsens, the air quality drops proportionally.
+                    </p>
+                    <p class="font-serif text-sm leading-relaxed text-white/70">
+                        Municipal bodies can use this matrix to move beyond guesswork. By proving exactly which street-level problem (e.g., poor dust control) is driving up broader environmental distress, officers can justify targeted infrastructure funding.
+                    </p>
+                `;
+            } else if (type === 'radar') {
+                explainer.innerHTML = `
+                    <h3 class="font-sans font-bold uppercase tracking-widest text-text-accent text-xs mb-2">Central Government Use Case: Multi-Dimensional Benchmarking</h3>
+                    <p class="font-serif text-sm leading-relaxed mb-2 text-white/90">
+                        <strong>Why a Radar Chart for 6 Cities?</strong> Bar charts are too simple to compare complex, multi-faceted cities. The Radar Chart plots the top 6 performing cities against 7 distinct parameters simultaneously to expose structural weaknesses.
+                    </p>
+                    <p class="font-serif text-sm leading-relaxed text-white/70">
+                        This allows central policy makers to instantly benchmark how different cities achieve their overall rankings—revealing whether a city relies entirely on good weather, or if it has genuinely superior urban infrastructure (like high Walkability and Cleanliness).
+                    </p>
+                `;
+            }
+            
+            initChart();
+        }
+
+        function initChart() {
+            const ctx = document.getElementById('comparisonChart').getContext('2d');
+            if (comparisonChartInstance) comparisonChartInstance.destroy();
+            
+            if (currentChartType === 'bar') {
+                const chartData = [...CITIES].sort((a,b) => b.aqi - a.aqi);
+                comparisonChartInstance = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: chartData.map(c => c.name),
+                        datasets: [
+                            { type: 'line', label: 'Livability Score', data: chartData.map(c => c.composite_score), borderColor: '#10b981', backgroundColor: '#10b981', borderWidth: 3, yAxisID: 'y1', tension: 0.4 },
+                            { type: 'line', label: 'Vulnerability Score', data: chartData.map(c => c.stress_index), borderColor: '#c0392b', backgroundColor: '#c0392b', borderWidth: 3, yAxisID: 'y1', tension: 0.4, borderDash: [5, 5] },
+                            { type: 'bar', label: 'AQI', data: chartData.map(c => c.aqi), backgroundColor: '#1a1a2e', borderWidth: 2, borderColor: '#0a0a0a', yAxisID: 'y', barThickness: 40 }
+                        ]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, scales: { y: { type: 'linear', position: 'left', title: {display: true, text: 'AQI'} }, y1: { type: 'linear', position: 'right', min: 0, max: 100, title: {display: true, text: 'Score (0-100)'} } } }
+                });
+            } else if (currentChartType === 'radar') {
+                const topCities = CITIES.slice(0,6);
+                const colors = ['rgba(192,57,43,', 'rgba(10,10,10,', 'rgba(5,150,105,', 'rgba(59,130,246,', 'rgba(139,92,246,', 'rgba(217,119,6,'];
+                const borders = ['#c0392b', '#0a0a0a', '#059669', '#3b82f6', '#8b5cf6', '#d97706'];
+                
+                comparisonChartInstance = new Chart(ctx, {
+                    type: 'radar',
+                    data: {
+                        labels: ['Cleanliness', 'Walkability', 'Roads', 'Dust', 'Encroachment', 'Aesthetics', 'Livability'],
+                        datasets: topCities.map((c, i) => ({
+                            label: c.name,
+                            data: [c.clea_score, c.walk_score, c.road_score, c.dust_score, c.encr_score, c.aest_score, c.composite_score],
+                            borderColor: borders[i],
+                            backgroundColor: colors[i] + '0.1)',
+                            borderWidth: 2
+                        }))
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, scales: { r: { min: 0, max: 100, pointLabels: { font: { family: 'Inter', weight: 'bold' } } } } }
+                });
+            } else {
+                // Pearson Correlation Matrix
+                function getPearson(xArr, yArr) {
+                    let n = xArr.length;
+                    let sumX = xArr.reduce((a,b)=>a+b,0), sumY = yArr.reduce((a,b)=>a+b,0);
+                    let sumX2 = xArr.reduce((a,b)=>a+b*b,0), sumY2 = yArr.reduce((a,b)=>a+b*b,0);
+                    let sumXY = xArr.map((x,i) => x * yArr[i]).reduce((a,b)=>a+b,0);
+                    let num = (n * sumXY) - (sumX * sumY);
+                    let den = Math.sqrt((n * sumX2 - sumX*sumX) * (n * sumY2 - sumY*sumY));
+                    return den === 0 ? 0 : num / den;
+                }
+                
+                const correlations = [
+                    { label: 'Dust Control vs PM2.5 (AQI)', r: getPearson(CITIES.map(c=>c.dust_score), CITIES.map(c=>c.aqi)) },
+                    { label: 'Walkability vs Heat Telemetry', r: getPearson(CITIES.map(c=>c.walk_score), CITIES.map(c=>c.heat)) },
+                    { label: 'Encroachment vs Pop. Density', r: getPearson(CITIES.map(c=>c.encr_score), CITIES.map(c=>c.density)) },
+                    { label: 'Aesthetics vs Green Cover', r: getPearson(CITIES.map(c=>c.aest_score), CITIES.map(c=>c.green)) },
+                    { label: 'Cleanliness vs PM2.5 (AQI)', r: getPearson(CITIES.map(c=>c.clea_score), CITIES.map(c=>c.aqi)) }
+                ];
+
+                comparisonChartInstance = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: correlations.map(c => c.label),
+                        datasets: [{
+                            label: 'Pearson Correlation Coefficient (r)',
+                            data: correlations.map(c => c.r),
+                            backgroundColor: correlations.map(c => Math.abs(c.r) > 0.5 ? '#10b981' : '#f59e0b'),
+                            borderColor: '#0a0a0a',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: { 
+                        responsive: true, maintainAspectRatio: false, 
+                        scales: { y: { min: -1, max: 1, title: {display: true, text: 'Correlation Coefficient (r)', font: {family: 'Inter', weight: 'bold'}} } },
+                        plugins: { tooltip: { callbacks: { label: function(ctx) { return 'r = ' + ctx.raw.toFixed(3); } } } }
+                    }
+                });
+            }
+        }
+
+        // --- SYNTHESIS ENGINE LOGIC ---
+        let synthesisInterval;
+        function initSynthesis() {
+            const sel = document.getElementById('synthCitySelect');
+            if(!sel) return;
+            CITIES.forEach(c => { sel.innerHTML += `<option value="${c.id}">${c.name}</option>`; });
+            startSynthesisEngine('ind');
+        }
+
+        function startSynthesisEngine(id) {
+            const city = CITIES.find(c => c.id === id);
+            if(!city) return;
+            
+            clearInterval(synthesisInterval);
+            
+            document.getElementById('synthAqi').innerText = city.aqi;
+            document.getElementById('synthHeat').innerText = city.heat.toFixed(1);
+            document.getElementById('synthDensity').innerText = city.density;
+            document.getElementById('synthGreen').innerText = city.green;
+            
+            const out = document.getElementById('synthOutput');
+            out.innerText = city.stress_index.toFixed(1);
+            
+            const sevEl = document.getElementById('synthSeverity');
+            if (city.stress_index >= 66) {
+                sevEl.innerText = "CRITICAL";
+                sevEl.className = "font-sans font-bold text-[0.65rem] uppercase tracking-widest px-2 py-1 bg-[#c0392b] text-white";
+                out.className = "font-sans font-black text-5xl md:text-6xl uppercase tracking-tighter text-[#c0392b] transition-colors duration-200";
+            } else if (city.stress_index >= 36) {
+                sevEl.innerText = "ELEVATED";
+                sevEl.className = "font-sans font-bold text-[0.65rem] uppercase tracking-widest px-2 py-1 bg-[#d97706] text-white";
+                out.className = "font-sans font-black text-5xl md:text-6xl uppercase tracking-tighter text-[#d97706] transition-colors duration-200";
+            } else {
+                sevEl.innerText = "MANAGEABLE";
+                sevEl.className = "font-sans font-bold text-[0.65rem] uppercase tracking-widest px-2 py-1 bg-[#059669] text-white";
+                out.className = "font-sans font-black text-5xl md:text-6xl uppercase tracking-tighter text-[#059669] transition-colors duration-200";
+            }
+        }
+
+        // --- MAP VIEW INIT ---
+        let overlayLayers = [];
+        function initMainMap() {
+            window.mainMapInit = true;
+            window.mainMapInstance = L.map('leafletMapMain', { zoomControl: false }).setView([12.9716, 77.5946], 12);
+            L.control.zoom({ position: 'bottomright' }).addTo(window.mainMapInstance);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+                attribution: '© OpenStreetMap contributors © CARTO',
+                subdomains: 'abcd', maxZoom: 20
+            }).addTo(window.mainMapInstance);
+
+            const sel = document.getElementById('overlayCitySelect');
+            if(sel) {
+                sel.innerHTML = '';
+                CITIES.forEach(c => { sel.innerHTML += `<option value="${c.id}">${c.name}</option>`; });
+                sel.value = 'ban';
+            }
+
+            renderMapOverlay();
+        }
+
+        function renderMapOverlay() {
+            if(!window.mainMapInstance) return;
+            
+            // Clear existing layers
+            overlayLayers.forEach(layer => window.mainMapInstance.removeLayer(layer));
+            overlayLayers = [];
+
+            const primary = document.getElementById('overlayPrimary').value;
+            const secondary = document.getElementById('overlaySecondary').value;
+            const cityId = document.getElementById('overlayCitySelect').value || 'ban';
+
+            const cityCoords = {
+                "ind": [22.7196, 75.8577], "viz": [17.6868, 83.2185], "ban": [12.9716, 77.5946],
+                "che": [13.0827, 80.2707], "jha": [25.4484, 78.5685], "ahm": [23.0225, 72.5714],
+                "hyd": [17.3850, 78.4867], "mum": [19.0760, 72.8777], "gur": [28.4595, 77.0266],
+                "sur": [21.1702, 72.8311], "luc": [26.8467, 80.9462], "del": [28.6139, 77.2090]
+            };
+            const coords = cityCoords[cityId];
+            window.mainMapInstance.setView(coords, 12);
+
+            const city = CITIES.find(c => c.id === cityId);
+            const baseCity = city || CITIES[2];
+            const seed = baseCity.name.length;
+
+            // Generate 8 unique, deterministic blocks based on the city's actual data
+            const mockBlocks = [];
+            for (let i = 1; i <= 8; i++) {
+                const latOff = (Math.sin(seed * i) * 0.06);
+                const lngOff = (Math.cos(seed * i * 1.5) * 0.06);
+                const sizeLat = 0.01 + Math.abs(Math.sin(i)) * 0.015;
+                const sizeLng = 0.01 + Math.abs(Math.cos(i)) * 0.015;
+                
+                mockBlocks.push({
+                    id: `Ward ${i}`,
+                    bounds: [[coords[0]+latOff, coords[1]+lngOff], [coords[0]+latOff+sizeLat, coords[1]+lngOff+sizeLng]],
+                    urban_vulnerability: Math.max(0, Math.min(100, baseCity.urban_vulnerability + (Math.sin(i*4)*15))),
+                    walk_score: Math.max(15, Math.min(100, baseCity.walk_score + (Math.sin(i)*30))),
+                    clea_score: Math.max(15, Math.min(100, baseCity.clea_score + (Math.cos(i*2)*35))),
+                    road_score: Math.max(15, Math.min(100, baseCity.road_score + (Math.sin(i*3)*30))),
+                    density: Math.max(2000, baseCity.density + (Math.cos(i) * 15000)),
+                    heat: baseCity.heat + (Math.sin(i) * 6),
+                    aqi: Math.max(30, baseCity.aqi + (Math.cos(i) * 80))
+                });
+            }
+
+            mockBlocks.forEach(block => {
+                const score = block[primary] || 50;
+                const color = score >= 70 ? '#059669' : score >= 40 ? '#d97706' : '#c0392b';
+                
+                // Draw Primary Block
+                const rect = L.rectangle(block.bounds, { color: '#0a0a0a', weight: 2, fillColor: color, fillOpacity: 0.5 }).addTo(window.mainMapInstance);
+                rect.bindPopup(`<b class="uppercase">${block.id}</b><br>Score: ${score}`);
+                overlayLayers.push(rect);
+
+                // Draw Secondary Overlay
+                if(secondary !== 'none') {
+                    const centerLat = (block.bounds[0][0] + block.bounds[1][0]) / 2;
+                    const centerLng = (block.bounds[0][1] + block.bounds[1][1]) / 2;
+                    
+                    let radius = 10;
+                    let popupText = '';
+                    if(secondary === 'heat') { radius = (block.heat - 25) * 1.5; popupText = `Heat: ${block.heat}°`; }
+                    if(secondary === 'density') { radius = block.density / 1000; popupText = `Density: ${block.density}`; }
+                    if(secondary === 'aqi') { radius = block.aqi / 10; popupText = `AQI: ${block.aqi}`; }
+
+                    const marker = L.circleMarker([centerLat, centerLng], {
+                        radius: radius,
+                        fillColor: 'transparent',
+                        color: '#c0392b',
+                        weight: 3,
+                        dashArray: '4,4'
+                    }).addTo(window.mainMapInstance);
+                    marker.bindPopup(`<b class="text-text-accent uppercase">${popupText}</b>`);
+                    overlayLayers.push(marker);
+                }
+            });
+        }
+
+        // --- AREA MAP INIT ---
+        function initAreaMap() {
+            window.areaMapInit = true;
+            const map = L.map('leafletMapArea', { zoomControl: false }).setView([12.9716, 77.5946], 12);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png').addTo(map);
+            L.circleMarker([12.9716, 77.5946], {radius: 40, fillColor: '#c0392b', color: '#0a0a0a', weight: 3, fillOpacity: 0.4}).addTo(map);
+        }
+
+        // --- PARAMETER WISE TABLE INIT ---
+        function initParameterTable() {
+            const tbody = document.getElementById('paramTableBody');
+            const dummyWards = ["Munnekollala", "Vasanth Nagar", "Sampangiram Nagar", "Indiranagar", "Koramangala", "HSR Layout", "Whitefield", "Jayanagar", "Malleswaram", "Yelahanka"];
+            
+            dummyWards.forEach((ward, i) => {
+                const tr = document.createElement('tr');
+                tr.className = `border-b border-border-thin hover:bg-bg-hover ${i % 2 === 0 ? 'bg-bg-base' : 'bg-bg-alt/50'}`;
+                
+                // random dummy scores
+                const rand = () => (30 + Math.random() * 40).toFixed(1);
+                const overall = (40 + Math.random() * 20).toFixed(1);
+
+                tr.innerHTML = `
+                    <td class="py-3 px-4 font-sans font-bold text-sm">${ward}</td>
+                    <td class="py-3 px-4 font-sans font-black text-lg border-l border-border-thin">${overall}</td>
+                    <td class="py-3 px-2 text-center font-mono text-sm border-l border-border-thin">${rand()}</td>
+                    <td class="py-3 px-2 text-center font-mono text-sm border-l border-border-thin">${rand()}</td>
+                    <td class="py-3 px-2 text-center font-mono text-sm border-l border-border-thin">${rand()}</td>
+                    <td class="py-3 px-2 text-center font-mono text-sm border-l border-border-thin">${rand()}</td>
+                    <td class="py-3 px-2 text-center font-mono text-sm border-l border-border-thin">${rand()}</td>
+                    <td class="py-3 px-2 text-center font-mono text-sm border-l border-border-thin">${rand()}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // --- REPORTS INIT ---
+        function initReports() {
+            const container = document.getElementById('reportsList');
+            const reports = ["Sample Dataset (CSV)", "Ahmedabad Intelligence Report", "Bengaluru Intelligence Report", "Chennai Intelligence Report", "Delhi Critical Infrastructure Report", "Mumbai Coastal Monitor Report"];
+            
+            reports.forEach((rep, i) => {
+                const div = document.createElement('div');
+                div.className = `flex justify-between items-center px-6 py-4 border-b border-border-thin hover:bg-bg-alt transition-colors ${i%2===0?'bg-bg-base':'bg-bg-alt/30'}`;
+                div.innerHTML = `
+                    <span class="font-sans font-bold text-lg">${rep}</span>
+                    <button class="border-[3px] border-border-thick bg-bg-base px-6 py-2 font-sans font-black uppercase text-xs tracking-widest hover:bg-black hover:text-white transition-colors">Download</button>
+                `;
+                container.appendChild(div);
+            });
+        }
+        // --- GEOLOCATION PREDICTOR ---
+        let geoInterval;
+        function initGeolocation() {
+            const status = document.getElementById('geoStatus');
+            status.innerText = 'REQUESTING SATELLITE...';
+            
+            if ("geolocation" in navigator) {
+                navigator.geolocation.getCurrentPosition((position) => {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    document.getElementById('geoCoords').innerText = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+                    status.innerText = 'COMPUTING PROXIMITY...';
+                    
+                    // Inverse Distance Weighting (IDW) for Spatial Interpolation
+                    const cityCoords = { "ind": [22.7, 75.8], "viz": [17.6, 83.2], "ban": [12.9, 77.5], "che": [13.0, 80.2], "jha": [25.4, 78.5], "ahm": [23.0, 72.5], "hyd": [17.3, 78.4], "mum": [19.0, 72.8], "gur": [28.4, 77.0], "sur": [21.1, 72.8], "luc": [26.8, 80.9], "del": [28.6, 77.2] };
+                    
+                    let idwNumeratorAqi = 0, idwDenominator = 0;
+                    let idwNumeratorStress = 0;
+                    
+                    let closestId = 'ban';
+                    let minDist = Infinity;
+
+                    for (const [id, c] of Object.entries(cityCoords)) {
+                        const dist = Math.sqrt(Math.pow(c[0]-lat, 2) + Math.pow(c[1]-lng, 2));
+                        if(dist < minDist) { minDist = dist; closestId = id; }
+                        
+                        let weight = 1 / (dist * dist || 0.0001); // IDW: 1 / distance²
+                        const cityData = CITIES.find(city => city.id === id);
+                        if(cityData) {
+                            idwNumeratorAqi += cityData.aqi * weight;
+                            idwNumeratorStress += cityData.stress_index * weight;
+                            idwDenominator += weight;
+                        }
+                    }
+                    
+                    const interpolatedAqi = idwNumeratorAqi / idwDenominator;
+                    const interpolatedStress = idwNumeratorStress / idwDenominator;
+                    
+                    const baseCity = CITIES.find(c => c.id === closestId) || CITIES[2];
+                    document.getElementById('geoCity').innerText = `IDW Interpolated (${baseCity.name} nearest)`;
+                    
+                    // Run visual crunching
+                    let ticks = 0;
+                    clearInterval(geoInterval);
+                    geoInterval = setInterval(() => {
+                        document.getElementById('geoAqi').innerText = Math.floor(Math.random() * 300);
+                        document.getElementById('geoStress').innerText = (Math.random() * 100).toFixed(1);
+                        ticks++;
+                        if(ticks > 30) {
+                            clearInterval(geoInterval);
+                            status.innerText = 'PREDICTION LOCKED';
+                            status.classList.add('text-text-accent');
+                            status.classList.remove('text-black/50');
+                            
+                            document.getElementById('geoAqi').innerText = Math.max(0, Math.floor(interpolatedAqi));
+                            document.getElementById('geoStress').innerText = Math.max(0, interpolatedStress.toFixed(1));
+                        }
+                    }, 40);
+                    
+                }, (error) => {
+                    status.innerText = 'GPS DENIED / SIGNAL LOST';
+                    status.classList.add('text-text-accent');
+                    document.getElementById('geoCity').innerText = 'Unknown';
+                });
+            } else {
+                status.innerText = 'NOT SUPPORTED';
+            }
+        }
+        // --- COMPARE PANE LOGIC ---
+        let compareChartInstance = null;
+
+        function toggleComparePane() {
+            const pane = document.getElementById('comparePane');
+            pane.classList.toggle('translate-x-full');
+            if(!pane.classList.contains('translate-x-full')) {
+                const selA = document.getElementById('compCityA');
+                const selB = document.getElementById('compCityB');
+                if(selA.options.length === 0) {
+                    CITIES.forEach(c => {
+                        selA.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+                        selB.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+                    });
+                    selA.value = 'del';
+                    selB.value = 'ban';
+                }
+                renderComparison();
+            }
+        }
+
+        function renderComparison() {
+            const idA = document.getElementById('compCityA').value;
+            const idB = document.getElementById('compCityB').value;
+            const cA = CITIES.find(c => c.id === idA);
+            const cB = CITIES.find(c => c.id === idB);
+            
+            const rCtx = document.getElementById('compareChart').getContext('2d');
+            if(compareChartInstance) compareChartInstance.destroy();
+            compareChartInstance = new Chart(rCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['Cleanliness', 'Walkability', 'Roads', 'Dust', 'Encroachment', 'Aesthetics'],
+                    datasets: [
+                        { label: cA.name, data: [cA.clea_score, cA.walk_score, cA.road_score, cA.dust_score, cA.encr_score, cA.aest_score], backgroundColor: '#0a0a0a', borderSkipped: false },
+                        { label: cB.name, data: [cB.clea_score, cB.walk_score, cB.road_score, cB.dust_score, cB.encr_score, cB.aest_score], backgroundColor: '#c0392b', borderSkipped: false }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    scales: { y: { min: 0, max: 100, grid: { color: 'rgba(10,10,10,0.1)' } }, x: { grid: { display: false } } },
+                    plugins: { legend: { position: 'top', labels: { font: { family: 'Inter', weight: 'bold' } } } }
+                }
+            });
+
+            // Render Heuristic Table
+            const getBand = (score, isInverse = false) => {
+                if(!isInverse) {
+                    if(score <= 35) return '<span class="text-red-600 font-bold">POOR</span>';
+                    if(score <= 65) return '<span class="text-orange-600 font-bold">MANAGEABLE</span>';
+                    return '<span class="text-green-600 font-bold">GOOD</span>';
+                } else {
+                    // For Vulnerability: High is bad
+                    if(score <= 35) return '<span class="text-green-600 font-bold">GOOD</span>';
+                    if(score <= 65) return '<span class="text-orange-600 font-bold">MANAGEABLE</span>';
+                    return '<span class="text-red-600 font-bold">POOR</span>';
+                }
+            };
+
+            const params = [
+                {k: 'urban_vulnerability', n: 'Vulnerability (TOPSIS)', inv: true},
+                {k: 'clea_score', n: 'Cleanliness', inv: false}, {k: 'walk_score', n: 'Walkability', inv: false}, 
+                {k: 'road_score', n: 'Roads', inv: false}, {k: 'dust_score', n: 'Dust Control', inv: false}, 
+                {k: 'encr_score', n: 'Encroachment', inv: false}, {k: 'aest_score', n: 'Aesthetics', inv: false}
+            ];
+
+            let html = `<div class="grid grid-cols-3 gap-2 font-bold text-[0.65rem] uppercase tracking-widest border-b-[3px] border-black pb-1 mb-2 text-black/60"><div>Metric</div><div class="text-right">${cA.name}</div><div class="text-right">${cB.name}</div></div>`;
+            
+            params.forEach(p => {
+                html += `<div class="grid grid-cols-3 gap-2 border-b border-border-thin pb-2 mb-2">
+                    <div class="font-bold">${p.n}</div>
+                    <div class="text-right">${cA[p.k].toFixed(1)}<br><span class="text-[0.6rem]">${getBand(cA[p.k], p.inv)}</span></div>
+                    <div class="text-right">${cB[p.k].toFixed(1)}<br><span class="text-[0.6rem]">${getBand(cB[p.k], p.inv)}</span></div>
+                </div>`;
+            });
+            document.getElementById('compTable').innerHTML = html;
+        }
+
+    </script>
+</body>
+</html>
